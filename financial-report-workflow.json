@@ -1,0 +1,136 @@
+{
+  "name": "گزارش‌گیری مالی خودکار - Excel",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "هر اول ماه ساعت ۸",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "getRows",
+        "workbookRLC": {
+          "value": "YOUR_WORKBOOK_ID",
+          "mode": "id"
+        },
+        "worksheetRLC": {
+          "value": "تراکنش‌ها",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {
+          "returnAllRows": true
+        }
+      },
+      "id": "read-excel",
+      "name": "خواندن تراکنش‌ها از Excel",
+      "type": "n8n-nodes-base.microsoftExcel",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Microsoft Excel account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// محاسبه گزارش مالی ماهانه\nconst rows = $input.all();\nconst now = new Date();\nconst lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);\nconst lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);\n\nconst monthName = lastMonth.toLocaleDateString('fa-IR', { month: 'long', year: 'numeric' });\n\nlet totalIncome = 0;\nlet totalExpense = 0;\nlet transactions = [];\n\nfor (const row of rows) {\n  const data = row.json;\n  const rowDate = new Date(data['تاریخ']);\n  \n  // فیلتر ماه گذشته\n  if (rowDate >= lastMonth && rowDate <= lastMonthEnd) {\n    const amount = parseFloat(data['مبلغ']) || 0;\n    const type = data['نوع']; // درآمد یا هزینه\n    \n    if (type === 'درآمد') {\n      totalIncome += amount;\n    } else if (type === 'هزینه') {\n      totalExpense += amount;\n    }\n    \n    transactions.push({\n      date: data['تاریخ'],\n      description: data['شرح'],\n      amount: amount,\n      type: type\n    });\n  }\n}\n\nconst netProfit = totalIncome - totalExpense;\nconst profitMargin = totalIncome > 0 ? ((netProfit / totalIncome) * 100).toFixed(1) : 0;\n\nreturn [{\n  json: {\n    month: monthName,\n    totalIncome: totalIncome.toLocaleString('fa-IR'),\n    totalExpense: totalExpense.toLocaleString('fa-IR'),\n    netProfit: netProfit.toLocaleString('fa-IR'),\n    profitMargin: profitMargin,\n    transactionCount: transactions.length,\n    transactions: transactions,\n    isProfit: netProfit >= 0\n  }\n}];"
+      },
+      "id": "calculate-report",
+      "name": "محاسبه گزارش مالی",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "workbookRLC": {
+          "value": "YOUR_WORKBOOK_ID",
+          "mode": "id"
+        },
+        "worksheetRLC": {
+          "value": "گزارش ماهانه",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ماه": "={{ $json.month }}",
+            "درآمد کل": "={{ $json.totalIncome }}",
+            "هزینه کل": "={{ $json.totalExpense }}",
+            "سود/زیان خالص": "={{ $json.netProfit }}",
+            "حاشیه سود (%)": "={{ $json.profitMargin }}",
+            "تعداد تراکنش": "={{ $json.transactionCount }}"
+          }
+        }
+      },
+      "id": "save-report",
+      "name": "ذخیره گزارش در Excel",
+      "type": "n8n-nodes-base.microsoftExcel",
+      "typeVersion": 2,
+      "position": [900, 200],
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Microsoft Excel account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "your-email@company.com",
+        "subject": "=گزارش مالی ماهانه - {{ $json.month }}",
+        "emailType": "html",
+        "message": "=<div dir=\"rtl\" style=\"font-family: Tahoma; padding: 20px; background: #f5f5f5;\">\n  <h2 style=\"color: #1a1a2e;\">📊 گزارش مالی - {{ $json.month }}</h2>\n  <table style=\"width:100%; border-collapse:collapse; background:white; border-radius:8px;\">\n    <tr style=\"background:#1a1a2e; color:white;\">\n      <th style=\"padding:12px;\">شاخص</th>\n      <th style=\"padding:12px;\">مقدار</th>\n    </tr>\n    <tr>\n      <td style=\"padding:10px; border-bottom:1px solid #eee;\">💰 درآمد کل</td>\n      <td style=\"padding:10px; border-bottom:1px solid #eee; color:green;\">{{ $json.totalIncome }} ریال</td>\n    </tr>\n    <tr>\n      <td style=\"padding:10px; border-bottom:1px solid #eee;\">💸 هزینه کل</td>\n      <td style=\"padding:10px; border-bottom:1px solid #eee; color:red;\">{{ $json.totalExpense }} ریال</td>\n    </tr>\n    <tr>\n      <td style=\"padding:10px; border-bottom:1px solid #eee;\">📈 سود/زیان خالص</td>\n      <td style=\"padding:10px; border-bottom:1px solid #eee; color:{{ $json.isProfit ? 'green' : 'red' }};\">{{ $json.netProfit }} ریال</td>\n    </tr>\n    <tr>\n      <td style=\"padding:10px;\">📉 حاشیه سود</td>\n      <td style=\"padding:10px;\">{{ $json.profitMargin }}%</td>\n    </tr>\n  </table>\n  <p style=\"color:#666; margin-top:15px;\">تعداد تراکنش‌های این ماه: {{ $json.transactionCount }}</p>\n</div>",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "ارسال گزارش به ایمیل",
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [900, 400],
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "YOUR_OUTLOOK_CREDENTIAL_ID",
+          "name": "Microsoft Outlook account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "هر اول ماه ساعت ۸": {
+      "main": [[{ "node": "خواندن تراکنش‌ها از Excel", "type": "main", "index": 0 }]]
+    },
+    "خواندن تراکنش‌ها از Excel": {
+      "main": [[{ "node": "محاسبه گزارش مالی", "type": "main", "index": 0 }]]
+    },
+    "محاسبه گزارش مالی": {
+      "main": [
+        [
+          { "node": "ذخیره گزارش در Excel", "type": "main", "index": 0 },
+          { "node": "ارسال گزارش به ایمیل", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
